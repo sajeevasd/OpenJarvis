@@ -12,6 +12,11 @@ from pydantic import BaseModel
 
 from openjarvis.connectors.store import KnowledgeStore
 from openjarvis.core.config import DEFAULT_CONFIG_DIR
+from openjarvis.tools.storage.ingest import (
+    extract_docx_text,
+    extract_pdf_text,
+    extract_xlsx_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +26,7 @@ router = APIRouter(prefix="/v1/connectors/upload", tags=["upload"])
 # Helpers
 # ---------------------------------------------------------------------------
 
-_ALLOWED_EXTENSIONS = {".txt", ".md", ".csv", ".pdf", ".docx"}
+_ALLOWED_EXTENSIONS = {".txt", ".md", ".csv", ".pdf", ".docx", ".xlsx"}
 
 
 def _chunk_text(text: str, max_chars: int = 1000) -> List[str]:
@@ -177,17 +182,24 @@ async def ingest_files(
         data = await upload.read()
 
         # Parse content based on extension
-        if ext in (".txt", ".md", ".csv"):
-            try:
-                text = data.decode("utf-8")
-            except UnicodeDecodeError:
-                text = data.decode("latin-1")
-        elif ext == ".pdf":
-            text = _extract_text_from_pdf(data)
-        elif ext == ".docx":
-            text = _extract_text_from_docx(data)
-        else:
-            continue
+        try:
+            if ext in (".txt", ".md", ".csv"):
+                try:
+                    text = data.decode("utf-8")
+                except UnicodeDecodeError:
+                    text = data.decode("latin-1")
+            elif ext == ".pdf":
+                text = extract_pdf_text(data)
+            elif ext == ".docx":
+                text = extract_docx_text(data)
+            elif ext == ".xlsx":
+                text = extract_xlsx_text(data)
+            else:
+                continue
+        except ImportError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         text = text.strip()
         if not text:
