@@ -512,6 +512,136 @@ class KnowledgeStore(MemoryBackend):
         self._conn.commit()
         return cur.rowcount > 0
 
+    def delete_document(
+        self, doc_id: str, *, source: Optional[str] = None
+    ) -> int:
+        """Delete all chunks for *doc_id* (optionally scoped to *source*).
+
+        Returns the number of chunk rows deleted.
+        """
+        if source is not None:
+            cur = self._conn.execute(
+                "DELETE FROM knowledge_chunks WHERE doc_id = ? AND source = ?",
+                (doc_id, source),
+            )
+        else:
+            cur = self._conn.execute(
+                "DELETE FROM knowledge_chunks WHERE doc_id = ?", (doc_id,)
+            )
+        self._conn.commit()
+        return cur.rowcount
+
+    def list_documents(
+        self, *, source: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """Return per-document summaries for indexed chunks.
+
+        Each entry includes ``doc_id``, ``title``, ``doc_type``, ``source``,
+        ``chunk_count``, ``created_at``, and parsed ``metadata`` from the
+        first chunk.
+        """
+        where = "WHERE deleted_at IS NULL"
+        params: List[Any] = []
+        if source is not None:
+            where += " AND source = ?"
+            params.append(source)
+
+        rows = self._conn.execute(
+            f"""
+            SELECT
+                doc_id,
+                MAX(title) AS title,
+                MAX(doc_type) AS doc_type,
+                MAX(source) AS source,
+                COUNT(*) AS chunk_count,
+                MIN(created_at) AS created_at,
+                (
+                    SELECT metadata FROM knowledge_chunks kc2
+                    WHERE kc2.doc_id = knowledge_chunks.doc_id
+                      AND kc2.deleted_at IS NULL
+                    ORDER BY kc2.chunk_index ASC
+                    LIMIT 1
+                ) AS first_metadata
+            FROM knowledge_chunks
+            {where}
+            GROUP BY doc_id
+            ORDER BY created_at DESC
+            """,
+            params,
+        ).fetchall()
+
+        documents: List[Dict[str, Any]] = []
+        for row in rows:
+            meta: Dict[str, Any] = {}
+            if row["first_metadata"]:
+                try:
+                    meta = json.loads(row["first_metadata"])
+                except Exception:
+                    meta = {}
+            documents.append(
+                {
+                    "doc_id": row["doc_id"],
+                    "title": row["title"] or "",
+                    "doc_type": row["doc_type"] or "",
+                    "source": row["source"] or "",
+                    "chunk_count": int(row["chunk_count"] or 0),
+                    "created_at": float(row["created_at"] or 0.0),
+                    "metadata": meta,
+                }
+            )
+        return documents
+
+    def get_chunks(
+        self,
+        *,
+        source: Optional[str] = None,
+        doc_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Return stored chunks filtered by *source* and/or *doc_id*."""
+        filters = ["deleted_at IS NULL"]
+        params: List[Any] = []
+        if source is not None:
+            filters.append("source = ?")
+            params.append(source)
+        if doc_id is not None:
+            filters.append("doc_id = ?")
+            params.append(doc_id)
+
+        where = " AND ".join(filters)
+        rows = self._conn.execute(
+            f"""
+            SELECT id, doc_id, content, source, doc_type, title,
+                   metadata, chunk_index, created_at
+            FROM knowledge_chunks
+            WHERE {where}
+            ORDER BY created_at DESC, chunk_index ASC
+            """,
+            params,
+        ).fetchall()
+
+        chunks: List[Dict[str, Any]] = []
+        for row in rows:
+            meta: Dict[str, Any] = {}
+            if row["metadata"]:
+                try:
+                    meta = json.loads(row["metadata"])
+                except Exception:
+                    meta = {}
+            chunks.append(
+                {
+                    "id": row["id"],
+                    "doc_id": row["doc_id"],
+                    "content": row["content"],
+                    "source": row["source"],
+                    "doc_type": row["doc_type"],
+                    "title": row["title"],
+                    "metadata": meta,
+                    "chunk_index": int(row["chunk_index"] or 0),
+                    "created_at": float(row["created_at"] or 0.0),
+                }
+            )
+        return chunks
+
     def delete_by_source(self, source: str) -> int:
         """Delete all chunks with the given *source*. Returns the count removed.
 

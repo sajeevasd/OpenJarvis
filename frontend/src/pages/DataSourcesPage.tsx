@@ -25,6 +25,7 @@ import type { LucideIcon } from 'lucide-react';
 import { SOURCE_CATALOG } from '../types/connectors';
 import type { ConnectRequest, ConnectorMeta, SyncStatus, OAuthSetupInfo } from '../types/connectors';
 import { listConnectors, connectSource, disconnectSourceUntilComplete, getConnector, getSyncStatus, triggerSync, startServerOAuth } from '../lib/connectors-api';
+import { DocumentManagerSection } from '../components/Documents/DocumentManagerSection';
 
 // ---------------------------------------------------------------------------
 // Inline connect form (reused from AgentsPage pattern)
@@ -316,7 +317,7 @@ function GenericConnectPanel({
 // Upload / Paste form
 // ---------------------------------------------------------------------------
 
-const ACCEPTED_EXTENSIONS = '.txt,.md,.pdf,.docx,.csv';
+const ACCEPTED_EXTENSIONS = '.txt,.md,.pdf,.docx,.xlsx,.csv';
 
 function UploadForm({ onDone }: { onDone?: () => void }) {
   const [tab, setTab] = useState<'paste' | 'upload'>('paste');
@@ -1190,7 +1191,7 @@ function DataSourcesSection() {
                 {isExpanded && c.connector_id === 'upload' && (
                   <div style={{ borderTop: '1px solid var(--color-border)', padding: 12 }}>
                     <div style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginBottom: 10 }}>
-                      Paste text or upload files (.txt, .md, .pdf, .docx, .csv) to add them to your knowledge base.
+                      Paste text or upload files (.txt, .md, .pdf, .docx, .xlsx, .csv) to add them to your knowledge base.
                     </div>
                     <UploadForm onDone={loadConnectors} />
                   </div>
@@ -2294,7 +2295,7 @@ function MemorySection() {
 
 export function DataSourcesPage() {
   const [agents, setAgents] = useState<ManagedAgent[]>([]);
-  const [activeTab, setActiveTab] = useState<'sources' | 'messaging' | 'memory'>('sources');
+  const [activeTab, setActiveTab] = useState<'sources' | 'documents' | 'messaging' | 'memory'>('sources');
   const [creatingAgent, setCreatingAgent] = useState(false);
 
   const loadAgents = useCallback(() => {
@@ -2333,6 +2334,7 @@ export function DataSourcesPage() {
 
   const tabs = [
     { id: 'sources' as const, label: 'Data Sources', icon: Database },
+    { id: 'documents' as const, label: 'Documents', icon: FileText },
     { id: 'messaging' as const, label: 'Messaging Channels', icon: MessageSquare },
     { id: 'memory' as const, label: 'Memory', icon: Brain },
   ];
@@ -2381,6 +2383,7 @@ export function DataSourcesPage() {
 
       <div>
         {activeTab === 'sources' && <DataSourcesSection />}
+        {activeTab === 'documents' && <DocumentManagerSection />}
         {activeTab === 'messaging' && (
           firstAgent ? (
             <MessagingSection agentId={firstAgent.id} />
